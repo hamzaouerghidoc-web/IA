@@ -1,0 +1,1087 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ruelle Urbaine Détaillée 3D</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            overflow: hidden;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #000;
+        }
+        #canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+        #instructions {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            background: rgba(0,0,0,0.85);
+            padding: 18px;
+            border-radius: 10px;
+            font-size: 14px;
+            z-index: 100;
+            border: 2px solid rgba(255,255,255,0.2);
+        }
+        #interaction {
+            position: absolute;
+            bottom: 120px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            background: rgba(50,150,255,0.9);
+            padding: 12px 25px;
+            border-radius: 10px;
+            font-size: 18px;
+            font-weight: bold;
+            display: none;
+            border: 2px solid rgba(255,255,255,0.5);
+        }
+        #crosshair {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 4px;
+            height: 4px;
+            background: rgba(255,255,255,0.8);
+            border-radius: 50%;
+            pointer-events: none;
+            box-shadow: 0 0 0 2px rgba(0,0,0,0.5), 0 0 10px rgba(255,255,255,0.5);
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="crosshair"></div>
+    <div id="instructions">
+        <strong>🎮 CONTRÔLES</strong><br>
+        ⬆️⬇️ Avancer / Reculer<br>
+        ⬅️➡️ Tourner<br>
+        🔘 Espace : Sauter<br>
+        🅰️ A : Ouvrir/Fermer porte<br>
+        🔄 Z : Changer vue<br>
+        🖱️ Souris : Regarder<br>
+        <small>Cliquez pour capturer la souris</small>
+    </div>
+    <div id="interaction"></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        const canvas = document.getElementById('canvas');
+        const interactionDiv = document.getElementById('interaction');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.Fog(0x1a1a2e, 15, 45);
+        scene.background = new THREE.Color(0x0f0f1e);
+        
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+        // Lumières atmosphériques
+        const ambientLight = new THREE.AmbientLight(0x404080, 0.5);
+        scene.add(ambientLight);
+
+        const moonLight = new THREE.DirectionalLight(0x9090ff, 0.6);
+        moonLight.position.set(10, 20, 10);
+        moonLight.castShadow = true;
+        moonLight.shadow.mapSize.width = 2048;
+        moonLight.shadow.mapSize.height = 2048;
+        moonLight.shadow.camera.left = -15;
+        moonLight.shadow.camera.right = 15;
+        moonLight.shadow.camera.top = 20;
+        moonLight.shadow.camera.bottom = -20;
+        moonLight.shadow.camera.far = 50;
+        scene.add(moonLight);
+
+        // Sol de la ruelle (pavés détaillés)
+        const groundGeom = new THREE.PlaneGeometry(8, 40);
+        const groundMat = new THREE.MeshStandardMaterial({ 
+            color: 0x2a2a3a,
+            roughness: 0.95,
+            metalness: 0.05
+        });
+        const ground = new THREE.Mesh(groundGeom, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // Pavés individuels pour le détail
+        for (let i = 0; i < 80; i++) {
+            const stoneSize = 0.3 + Math.random() * 0.2;
+            const stoneGeom = new THREE.BoxGeometry(stoneSize, 0.05, stoneSize);
+            const stoneMat = new THREE.MeshStandardMaterial({ 
+                color: new THREE.Color().setHSL(0.6, 0.1, 0.15 + Math.random() * 0.1),
+                roughness: 0.9
+            });
+            const stone = new THREE.Mesh(stoneGeom, stoneMat);
+            stone.position.set(
+                (Math.random() - 0.5) * 7,
+                0.025,
+                (Math.random() - 0.5) * 38
+            );
+            stone.rotation.y = Math.random() * Math.PI;
+            stone.receiveShadow = true;
+            scene.add(stone);
+        }
+
+        // Murs de fermeture de la ruelle
+        function createEndWall(z) {
+            const wallGeom = new THREE.BoxGeometry(8, 8, 0.5);
+            const wallMat = new THREE.MeshStandardMaterial({ 
+                color: 0x3a2a2a,
+                roughness: 0.9
+            });
+            const wall = new THREE.Mesh(wallGeom, wallMat);
+            wall.position.set(0, 4, z);
+            wall.castShadow = true;
+            wall.receiveShadow = true;
+            scene.add(wall);
+
+            // Briques sur le mur
+            for (let i = 0; i < 30; i++) {
+                const brickGeom = new THREE.BoxGeometry(0.4, 0.15, 0.51);
+                const brickMat = new THREE.MeshStandardMaterial({ 
+                    color: Math.random() > 0.5 ? 0x4a3a3a : 0x3a2a2a,
+                    roughness: 0.95
+                });
+                const brick = new THREE.Mesh(brickGeom, brickMat);
+                brick.position.set(
+                    (Math.random() - 0.5) * 7.5,
+                    Math.random() * 7.5,
+                    z
+                );
+                scene.add(brick);
+            }
+        }
+
+        createEndWall(20);
+        createEndWall(-20);
+
+        // Lampadaires atmosphériques
+        function createStreetLight(x, z) {
+            const poleGeom = new THREE.CylinderGeometry(0.08, 0.1, 4.5, 12);
+            const poleMat = new THREE.MeshStandardMaterial({ 
+                color: 0x1a1a1a,
+                metalness: 0.9,
+                roughness: 0.3
+            });
+            const pole = new THREE.Mesh(poleGeom, poleMat);
+            pole.position.set(x, 2.25, z);
+            pole.castShadow = true;
+            scene.add(pole);
+
+            // Luminaire
+            const lampGeom = new THREE.SphereGeometry(0.25, 16, 16);
+            const lampMat = new THREE.MeshStandardMaterial({ 
+                color: 0xffbb66,
+                emissive: 0xffbb66,
+                emissiveIntensity: 1
+            });
+            const lamp = new THREE.Mesh(lampGeom, lampMat);
+            lamp.position.set(x, 4.5, z);
+            scene.add(lamp);
+
+            // Lumière ponctuelle
+            const light = new THREE.PointLight(0xffbb66, 1.5, 10);
+            light.position.set(x, 4.5, z);
+            light.castShadow = false;
+            scene.add(light);
+
+            // Halo lumineux
+            const glowGeom = new THREE.SphereGeometry(0.4, 16, 16);
+            const glowMat = new THREE.MeshBasicMaterial({ 
+                color: 0xffbb66,
+                transparent: true,
+                opacity: 0.3
+            });
+            const glow = new THREE.Mesh(glowGeom, glowMat);
+            glow.position.set(x, 4.5, z);
+            scene.add(glow);
+        }
+
+        createStreetLight(-3, -10);
+        createStreetLight(3, 0);
+        createStreetLight(-3, 10);
+
+        // Portes interactives
+        const doors = [];
+
+        // Fonction pour créer un bâtiment détaillé
+        function createBuilding(side, startZ, length, floors) {
+            const x = side === 'left' ? -4 : 4;
+            const width = 0.3;
+            const depth = 6;
+            const floorHeight = 3.2;
+            const totalHeight = floors * floorHeight;
+
+            // Mur extérieur (façade)
+            const wallGeom = new THREE.BoxGeometry(width, totalHeight, length);
+            const wallMat = new THREE.MeshStandardMaterial({ 
+                color: 0x4a3530,
+                roughness: 0.85,
+                metalness: 0.05
+            });
+            const wall = new THREE.Mesh(wallGeom, wallMat);
+            wall.position.set(x, totalHeight / 2, startZ + length / 2);
+            wall.castShadow = true;
+            wall.receiveShadow = true;
+            scene.add(wall);
+
+            // Détails de briques
+            for (let i = 0; i < 50; i++) {
+                const brickGeom = new THREE.BoxGeometry(width + 0.02, 0.2, 0.6);
+                const brickColor = Math.random() > 0.6 ? 0x5a4540 : 0x4a3530;
+                const brickMat = new THREE.MeshStandardMaterial({ 
+                    color: brickColor,
+                    roughness: 0.9
+                });
+                const brick = new THREE.Mesh(brickGeom, brickMat);
+                brick.position.set(
+                    x,
+                    Math.random() * totalHeight,
+                    startZ + Math.random() * length
+                );
+                brick.castShadow = true;
+                scene.add(brick);
+            }
+
+            // Position intérieure (vers l'extérieur de la ruelle)
+            const interiorX = side === 'left' ? x - depth/2 - width/2 : x + depth/2 + width/2;
+            
+            // Mur arrière intérieur
+            const backWallGeom = new THREE.BoxGeometry(width, totalHeight, length);
+            const backWall = new THREE.Mesh(backWallGeom, wallMat);
+            backWall.position.set(interiorX, totalHeight/2, startZ + length/2);
+            backWall.castShadow = true;
+            backWall.receiveShadow = true;
+            scene.add(backWall);
+
+            // Murs latéraux intérieurs
+            const interiorWallMat = new THREE.MeshStandardMaterial({ 
+                color: 0x4a3530,
+                roughness: 0.85,
+                metalness: 0.05,
+                side: THREE.DoubleSide
+            });
+
+            const sideWallGeom = new THREE.BoxGeometry(depth, totalHeight, width);
+            const leftSideWall = new THREE.Mesh(sideWallGeom, interiorWallMat);
+            leftSideWall.position.set(
+                side === 'left' ? x - depth/2 : x + depth/2,
+                totalHeight/2,
+                startZ + width/2
+            );
+            leftSideWall.castShadow = true;
+            leftSideWall.receiveShadow = true;
+            scene.add(leftSideWall);
+
+            const rightSideWall = new THREE.Mesh(sideWallGeom, interiorWallMat);
+            rightSideWall.position.set(
+                side === 'left' ? x - depth/2 : x + depth/2,
+                totalHeight/2,
+                startZ + length - width/2
+            );
+            rightSideWall.castShadow = true;
+            rightSideWall.receiveShadow = true;
+            scene.add(rightSideWall);
+
+            // Planchers
+            const floorMat = new THREE.MeshStandardMaterial({ 
+                color: 0x6b5540,
+                roughness: 0.85
+            });
+
+            for (let floor = 0; floor <= floors; floor++) {
+                const floorGeom = new THREE.BoxGeometry(depth, 0.2, length);
+                const floorMesh = new THREE.Mesh(floorGeom, floorMat);
+                floorMesh.position.set(
+                    side === 'left' ? x - depth/2 : x + depth/2,
+                    floor * floorHeight,
+                    startZ + length/2
+                );
+                floorMesh.receiveShadow = true;
+                scene.add(floorMesh);
+            }
+
+            // Fenêtres avec reflets
+            const windowMat = new THREE.MeshStandardMaterial({ 
+                color: 0x4080b0,
+                metalness: 0.9,
+                roughness: 0.1,
+                transparent: true,
+                opacity: 0.6,
+                emissive: 0x305070,
+                emissiveIntensity: 0.3
+            });
+
+            for (let floor = 0; floor < floors; floor++) {
+                const y = floor * floorHeight + 1.6;
+                
+                for (let w = 0; w < Math.floor(length / 2.5); w++) {
+                    const windowGeom = new THREE.BoxGeometry(0.05, 1.5, 1.1);
+                    const window1 = new THREE.Mesh(windowGeom, windowMat);
+                    window1.position.set(
+                        x,
+                        y,
+                        startZ + 1 + w * 2.5
+                    );
+                    scene.add(window1);
+
+                    // Cadre de fenêtre
+                    const frameGeom = new THREE.BoxGeometry(0.08, 1.6, 1.2);
+                    const frameMat = new THREE.MeshStandardMaterial({ 
+                        color: 0x2a2a2a,
+                        roughness: 0.6
+                    });
+                    const frame = new THREE.Mesh(frameGeom, frameMat);
+                    frame.position.copy(window1.position);
+                    frame.castShadow = true;
+                    scene.add(frame);
+
+                    // Lumière jaune à l'intérieur de certaines fenêtres
+                    if (Math.random() > 0.4) {
+                        const winLight = new THREE.PointLight(0xffddaa, 0.4, 3);
+                        winLight.position.set(
+                            side === 'left' ? x - 0.5 : x + 0.5,
+                            y,
+                            startZ + 1 + w * 2.5
+                        );
+                        scene.add(winLight);
+                    }
+                }
+            }
+
+            // Porte d'entrée sophistiquée
+            const doorZ = startZ + length / 2;
+            const doorGroup = new THREE.Group();
+            
+            const doorGeom = new THREE.BoxGeometry(0.15, 2.4, 1.4);
+            const doorMat = new THREE.MeshStandardMaterial({ 
+                color: 0x5a3a1a,
+                roughness: 0.7,
+                metalness: 0.2
+            });
+            const door = new THREE.Mesh(doorGeom, doorMat);
+            door.castShadow = true;
+            doorGroup.add(door);
+
+            // Panneau de porte décoratif
+            const panelGeom = new THREE.BoxGeometry(0.17, 2.0, 1.1);
+            const panelMat = new THREE.MeshStandardMaterial({ 
+                color: 0x6a4a2a,
+                roughness: 0.6
+            });
+            const panel = new THREE.Mesh(panelGeom, panelMat);
+            panel.position.y = 0;
+            doorGroup.add(panel);
+
+            // Poignée attachée à la porte
+            const handleGeom = new THREE.CylinderGeometry(0.05, 0.05, 0.2, 16);
+            const handleMat = new THREE.MeshStandardMaterial({ 
+                color: 0xd4af37,
+                metalness: 0.95,
+                roughness: 0.15
+            });
+            const handle = new THREE.Mesh(handleGeom, handleMat);
+            handle.rotation.z = Math.PI / 2;
+            handle.position.set(
+                side === 'left' ? 0.1 : -0.1,
+                0,
+                side === 'left' ? 0.5 : -0.5
+            );
+            handle.castShadow = true;
+            doorGroup.add(handle);
+
+            // Position du groupe de porte
+            doorGroup.position.set(x, 1.2, doorZ);
+            
+            // Pivot pour la rotation de la porte
+            const pivot = new THREE.Group();
+            pivot.position.set(
+                side === 'left' ? x - 0.7 : x + 0.7,
+                1.2,
+                doorZ
+            );
+            
+            doorGroup.position.set(
+                side === 'left' ? 0.7 : -0.7,
+                0,
+                0
+            );
+            
+            pivot.add(doorGroup);
+            scene.add(pivot);
+            
+            pivot.userData = { 
+                isDoor: true, 
+                isOpen: false,
+                side: side,
+                doorZ: doorZ,
+                doorGroup: doorGroup
+            };
+            doors.push(pivot);
+
+            // Numéro de porte
+            const numberGeom = new THREE.BoxGeometry(0.2, 0.3, 0.05);
+            const numberMat = new THREE.MeshStandardMaterial({ 
+                color: 0xccaa66,
+                metalness: 0.8,
+                roughness: 0.3
+            });
+            const number = new THREE.Mesh(numberGeom, numberMat);
+            number.position.set(x, 2.8, doorZ);
+            scene.add(number);
+
+            // Escaliers entre étages
+            if (floors > 1) {
+                const stairMat = new THREE.MeshStandardMaterial({ 
+                    color: 0x5a4a3a,
+                    roughness: 0.8
+                });
+                
+                for (let floor = 0; floor < floors - 1; floor++) {
+                    const baseY = floor * floorHeight;
+                    const numSteps = 16;
+                    const stepHeight = floorHeight / numSteps;
+                    const stepDepth = 0.25;
+                    const stairWidth = 1.5;
+                    const stairStartZ = startZ + length * 0.3;
+
+                    for (let step = 0; step < numSteps; step++) {
+                        const stepGeom = new THREE.BoxGeometry(stairWidth, 0.15, stepDepth);
+                        const stepMesh = new THREE.Mesh(stepGeom, stairMat);
+                        stepMesh.position.set(
+                            side === 'left' ? x - depth/2 : x + depth/2,
+                            baseY + step * stepHeight + 0.1,
+                            stairStartZ + step * stepDepth
+                        );
+                        stepMesh.castShadow = true;
+                        stepMesh.receiveShadow = true;
+                        stepMesh.userData = { 
+                            isStair: true, 
+                            stepHeight: baseY + step * stepHeight + 0.25,
+                            floor: floor
+                        };
+                        scene.add(stepMesh);
+
+                        // Rampe
+                        if (step > 0) {
+                            const railGeom = new THREE.CylinderGeometry(0.04, 0.04, stepDepth, 8);
+                            const railMat = new THREE.MeshStandardMaterial({ 
+                                color: 0x2a2a2a,
+                                metalness: 0.7,
+                                roughness: 0.3
+                            });
+                            const rail = new THREE.Mesh(railGeom, railMat);
+                            rail.position.set(
+                                side === 'left' ? x - depth/2 - 0.6 : x + depth/2 + 0.6,
+                                baseY + step * stepHeight + 0.6,
+                                stairStartZ + step * stepDepth
+                            );
+                            rail.rotation.x = Math.PI / 2;
+                            rail.castShadow = true;
+                            scene.add(rail);
+                        }
+                    }
+                }
+            }
+
+            // Lumière intérieure uniquement au rez-de-chaussée
+            if (floors > 0) {
+                const interiorLight = new THREE.PointLight(0xffddaa, 0.8, 8);
+                interiorLight.position.set(
+                    side === 'left' ? x - depth/2 : x + depth/2,
+                    floorHeight / 2,
+                    startZ + length/2
+                );
+                interiorLight.castShadow = false;
+                scene.add(interiorLight);
+            }
+        }
+
+        // Construction des bâtiments de la ruelle
+        createBuilding('left', -18, 8, 3);
+        createBuilding('right', -15, 7, 2);
+        createBuilding('left', -8, 6, 4);
+        createBuilding('right', -6, 8, 3);
+        createBuilding('left', 2, 7, 2);
+        createBuilding('right', 4, 6, 3);
+        createBuilding('left', 11, 8, 4);
+        createBuilding('right', 12, 7, 2);
+
+        // Détails urbains - Poubelles
+        function createTrashBin(x, z) {
+            const binGeom = new THREE.CylinderGeometry(0.35, 0.4, 1, 16);
+            const binMat = new THREE.MeshStandardMaterial({ 
+                color: 0x2a4a2a,
+                metalness: 0.6,
+                roughness: 0.6
+            });
+            const bin = new THREE.Mesh(binGeom, binMat);
+            bin.position.set(x, 0.5, z);
+            bin.castShadow = true;
+            scene.add(bin);
+
+            const lidGeom = new THREE.CylinderGeometry(0.4, 0.4, 0.08, 16);
+            const lid = new THREE.Mesh(lidGeom, binMat);
+            lid.position.set(x, 1.04, z);
+            lid.castShadow = true;
+            scene.add(lid);
+        }
+
+        createTrashBin(2.5, -10);
+        createTrashBin(-2.5, -3);
+        createTrashBin(2.5, 5);
+        createTrashBin(-2.5, 14);
+
+        // Caisses en bois empilées
+        function createWoodenCrate(x, y, z, size) {
+            const crateGeom = new THREE.BoxGeometry(size, size, size);
+            const crateMat = new THREE.MeshStandardMaterial({ 
+                color: 0x6b4423,
+                roughness: 0.85
+            });
+            const crate = new THREE.Mesh(crateGeom, crateMat);
+            crate.position.set(x, y, z);
+            crate.rotation.y = Math.random() * 0.5;
+            crate.castShadow = true;
+            crate.receiveShadow = true;
+            scene.add(crate);
+
+            // Planches sur la caisse
+            for (let i = 0; i < 3; i++) {
+                const plankGeom = new THREE.BoxGeometry(size + 0.02, 0.02, 0.08);
+                const plankMat = new THREE.MeshStandardMaterial({ 
+                    color: 0x5a3a1a,
+                    roughness: 0.9
+                });
+                const plank = new THREE.Mesh(plankGeom, plankMat);
+                plank.position.set(x, y + size/2 + 0.01, z - size/2 + i * size/3);
+                plank.rotation.y = crate.rotation.y;
+                scene.add(plank);
+            }
+        }
+
+        createWoodenCrate(2.5, 0.4, -13, 0.8);
+        createWoodenCrate(2.5, 1.2, -13, 0.8);
+        createWoodenCrate(-2.5, 0.4, 8, 0.7);
+        createWoodenCrate(-2.5, 1.1, 8, 0.7);
+        createWoodenCrate(-2.5, 0.35, 9, 0.7);
+
+        // Personnage 3D amélioré
+        const playerModel = new THREE.Group();
+
+        // Torse
+        const torsoGeom = new THREE.BoxGeometry(0.7, 1.1, 0.45);
+        const torsoMat = new THREE.MeshStandardMaterial({ 
+            color: 0x3a5a8a,
+            roughness: 0.6
+        });
+        const torso = new THREE.Mesh(torsoGeom, torsoMat);
+        torso.position.y = 0.55;
+        torso.castShadow = true;
+        playerModel.add(torso);
+
+        // Tête avec détails
+        const headGeom = new THREE.SphereGeometry(0.28, 20, 20);
+        const headMat = new THREE.MeshStandardMaterial({ 
+            color: 0xfdbcb4,
+            roughness: 0.6
+        });
+        const head = new THREE.Mesh(headGeom, headMat);
+        head.position.y = 1.4;
+        head.castShadow = true;
+        playerModel.add(head);
+
+        // Yeux
+        const eyeGeom = new THREE.SphereGeometry(0.05, 12, 12);
+        const eyeMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a });
+        const leftEye = new THREE.Mesh(eyeGeom, eyeMat);
+        leftEye.position.set(-0.1, 1.45, 0.23);
+        playerModel.add(leftEye);
+        const rightEye = new THREE.Mesh(eyeGeom, eyeMat);
+        rightEye.position.set(0.1, 1.45, 0.23);
+        playerModel.add(rightEye);
+
+        // Épaules
+        const shoulderGeom = new THREE.SphereGeometry(0.15, 12, 12);
+        const shoulderMat = new THREE.MeshStandardMaterial({ 
+            color: 0x3a5a8a,
+            roughness: 0.5
+        });
+        const leftShoulder = new THREE.Mesh(shoulderGeom, shoulderMat);
+        leftShoulder.position.set(-0.45, 0.95, 0);
+        leftShoulder.castShadow = true;
+        playerModel.add(leftShoulder);
+        const rightShoulder = new THREE.Mesh(shoulderGeom, shoulderMat);
+        rightShoulder.position.set(0.45, 0.95, 0);
+        rightShoulder.castShadow = true;
+        playerModel.add(rightShoulder);
+
+        // Bras
+        const armGeom = new THREE.CylinderGeometry(0.09, 0.09, 0.85, 12);
+        const armMat = new THREE.MeshStandardMaterial({ 
+            color: 0x3a5a8a,
+            roughness: 0.6
+        });
+        const leftArm = new THREE.Mesh(armGeom, armMat);
+        leftArm.position.set(-0.45, 0.5, 0);
+        leftArm.castShadow = true;
+        playerModel.add(leftArm);
+        const rightArm = new THREE.Mesh(armGeom, armMat);
+        rightArm.position.set(0.45, 0.5, 0);
+        rightArm.castShadow = true;
+        playerModel.add(rightArm);
+
+        // Avant-bras
+        const forearmGeom = new THREE.CylinderGeometry(0.08, 0.08, 0.75, 12);
+        const skinMat = new THREE.MeshStandardMaterial({ 
+            color: 0xfdbcb4,
+            roughness: 0.6
+        });
+        const leftForearm = new THREE.Mesh(forearmGeom, skinMat);
+        leftForearm.position.set(-0.45, -0.25, 0);
+        leftForearm.castShadow = true;
+        playerModel.add(leftForearm);
+        const rightForearm = new THREE.Mesh(forearmGeom, skinMat);
+        rightForearm.position.set(0.45, -0.25, 0);
+        rightForearm.castShadow = true;
+        playerModel.add(rightForearm);
+
+        // Mains
+        const handGeom = new THREE.SphereGeometry(0.1, 12, 12);
+        const leftHand = new THREE.Mesh(handGeom, skinMat);
+        leftHand.position.set(-0.45, -0.65, 0);
+        leftHand.castShadow = true;
+        playerModel.add(leftHand);
+        const rightHand = new THREE.Mesh(handGeom, skinMat);
+        rightHand.position.set(0.45, -0.65, 0);
+        rightHand.castShadow = true;
+        playerModel.add(rightHand);
+
+        // Hanches
+        const hipGeom = new THREE.BoxGeometry(0.6, 0.3, 0.4);
+        const pantsMat = new THREE.MeshStandardMaterial({ 
+            color: 0x2a3a4a,
+            roughness: 0.7
+        });
+        const hip = new THREE.Mesh(hipGeom, pantsMat);
+        hip.position.y = -0.15;
+        hip.castShadow = true;
+        playerModel.add(hip);
+
+        // Jambes
+        const legGeom = new THREE.CylinderGeometry(0.13, 0.12, 0.95, 12);
+        const leftLeg = new THREE.Mesh(legGeom, pantsMat);
+        leftLeg.position.set(-0.18, -0.775, 0);
+        leftLeg.castShadow = true;
+        playerModel.add(leftLeg);
+        const rightLeg = new THREE.Mesh(legGeom, pantsMat);
+        rightLeg.position.set(0.18, -0.775, 0);
+        rightLeg.castShadow = true;
+        playerModel.add(rightLeg);
+
+        // Pieds
+        const footGeom = new THREE.BoxGeometry(0.18, 0.12, 0.3);
+        const shoeMat = new THREE.MeshStandardMaterial({ 
+            color: 0x1a1a1a,
+            roughness: 0.5
+        });
+        const leftFoot = new THREE.Mesh(footGeom, shoeMat);
+        leftFoot.position.set(-0.18, -1.3, 0.05);
+        leftFoot.castShadow = true;
+        playerModel.add(leftFoot);
+        const rightFoot = new THREE.Mesh(footGeom, shoeMat);
+        rightFoot.position.set(0.18, -1.3, 0.05);
+        rightFoot.castShadow = true;
+        playerModel.add(rightFoot);
+
+        scene.add(playerModel);
+
+        // Jambes vue FPS
+        const fpsLegsGroup = new THREE.Group();
+        
+        const fpsLegGeom = new THREE.CylinderGeometry(0.09, 0.09, 0.85, 12);
+        const fpsLeftLeg = new THREE.Mesh(fpsLegGeom, pantsMat);
+        fpsLeftLeg.position.set(-0.15, -0.85, 0.35);
+        fpsLeftLeg.castShadow = true;
+        fpsLegsGroup.add(fpsLeftLeg);
+
+        const fpsRightLeg = new THREE.Mesh(fpsLegGeom, pantsMat);
+        fpsRightLeg.position.set(0.15, -0.85, 0.35);
+        fpsRightLeg.castShadow = true;
+        fpsLegsGroup.add(fpsRightLeg);
+
+        const fpsFootGeom = new THREE.BoxGeometry(0.16, 0.1, 0.28);
+        const fpsLeftFoot = new THREE.Mesh(fpsFootGeom, shoeMat);
+        fpsLeftFoot.position.set(-0.15, -1.25, 0.4);
+        fpsLeftFoot.castShadow = true;
+        fpsLegsGroup.add(fpsLeftFoot);
+
+        const fpsRightFoot = new THREE.Mesh(fpsFootGeom, shoeMat);
+        fpsRightFoot.position.set(0.15, -1.25, 0.4);
+        fpsRightFoot.castShadow = true;
+        fpsLegsGroup.add(fpsRightFoot);
+
+        camera.add(fpsLegsGroup);
+        scene.add(camera);
+
+        // Variables joueur
+        const player = {
+            position: new THREE.Vector3(0, 1.7, 0),
+            velocity: new THREE.Vector3(0, 0, 0),
+            rotation: { x: 0, y: 0 },
+            speed: 0.12,
+            jumpForce: 0.25,
+            gravity: 0.012,
+            isGrounded: false,
+            height: 1.7,
+            thirdPerson: false,
+            canClimbStairs: true
+        };
+
+        camera.position.copy(player.position);
+        playerModel.position.set(player.position.x, 0, player.position.z);
+        playerModel.visible = false;
+
+        // Structure des bâtiments pour collision et escaliers
+        const buildingsData = [
+            { side: 'left', startZ: -18, length: 8, floors: 3 },
+            { side: 'right', startZ: -15, length: 7, floors: 2 },
+            { side: 'left', startZ: -8, length: 6, floors: 4 },
+            { side: 'right', startZ: -6, length: 8, floors: 3 },
+            { side: 'left', startZ: 2, length: 7, floors: 2 },
+            { side: 'right', startZ: 4, length: 6, floors: 3 },
+            { side: 'left', startZ: 11, length: 8, floors: 4 },
+            { side: 'right', startZ: 12, length: 7, floors: 2 }
+        ];
+
+        // Animation
+        let walkCycle = 0;
+
+        function updatePlayerAnimation(moving, delta) {
+            if (moving) {
+                walkCycle += delta * 7;
+                
+                const armSwing = Math.sin(walkCycle) * 0.5;
+                const legSwing = Math.sin(walkCycle) * 0.6;
+                const legForward = Math.sin(walkCycle) * 0.2;
+                
+                // Animations FPS
+                fpsLeftLeg.rotation.x = legSwing;
+                fpsRightLeg.rotation.x = -legSwing;
+                fpsLeftLeg.position.z = 0.35 + legForward;
+                fpsRightLeg.position.z = 0.35 - legForward;
+                fpsLeftFoot.rotation.x = legSwing * 0.4;
+                fpsRightFoot.rotation.x = -legSwing * 0.4;
+                
+                // Animations 3ème personne
+                leftLeg.rotation.x = legSwing;
+                rightLeg.rotation.x = -legSwing;
+                leftArm.rotation.x = -armSwing;
+                rightArm.rotation.x = armSwing;
+                leftForearm.rotation.x = -armSwing;
+                rightForearm.rotation.x = armSwing;
+                
+                // Bobbing
+                const bob = Math.sin(walkCycle * 2) * 0.04;
+                fpsLegsGroup.position.y = bob;
+                torso.position.y = 0.55 + bob;
+                head.position.y = 1.4 + bob;
+            } else {
+                // Retour neutre
+                fpsLeftLeg.rotation.x *= 0.88;
+                fpsRightLeg.rotation.x *= 0.88;
+                fpsLeftLeg.position.z += (0.35 - fpsLeftLeg.position.z) * 0.12;
+                fpsRightLeg.position.z += (0.35 - fpsRightLeg.position.z) * 0.12;
+                fpsLeftFoot.rotation.x *= 0.88;
+                fpsRightFoot.rotation.x *= 0.88;
+                
+                leftLeg.rotation.x *= 0.88;
+                rightLeg.rotation.x *= 0.88;
+                leftArm.rotation.x *= 0.88;
+                rightArm.rotation.x *= 0.88;
+                leftForearm.rotation.x *= 0.88;
+                rightForearm.rotation.x *= 0.88;
+                
+                fpsLegsGroup.position.y *= 0.88;
+                torso.position.y += (0.55 - torso.position.y) * 0.12;
+                head.position.y += (1.4 - head.position.y) * 0.12;
+            }
+        }
+
+        // Contrôles
+        const keys = {};
+        
+        document.addEventListener('keydown', (e) => {
+            const key = e.key.toLowerCase();
+            keys[key] = true;
+            
+            if (key === 'z') {
+                player.thirdPerson = !player.thirdPerson;
+                fpsLegsGroup.visible = !player.thirdPerson;
+                playerModel.visible = player.thirdPerson;
+            }
+            
+            if (key === 'a') {
+                checkDoorInteraction();
+            }
+        });
+        
+        document.addEventListener('keyup', (e) => {
+            keys[e.key.toLowerCase()] = false;
+        });
+
+        canvas.addEventListener('click', () => canvas.requestPointerLock());
+
+        document.addEventListener('mousemove', (e) => {
+            if (document.pointerLockElement === canvas) {
+                player.rotation.y -= e.movementX * 0.002;
+                player.rotation.x -= e.movementY * 0.002;
+                player.rotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, player.rotation.x));
+            }
+        });
+
+        // Interaction portes
+        function checkDoorInteraction() {
+            for (let door of doors) {
+                const doorWorldPos = new THREE.Vector3();
+                door.getWorldPosition(doorWorldPos);
+                const dist = player.position.distanceTo(doorWorldPos);
+                
+                if (dist < 3) {
+                    door.userData.isOpen = !door.userData.isOpen;
+                    
+                    if (door.userData.isOpen) {
+                        // Rotation de la porte autour de son pivot
+                        door.rotation.y = door.userData.side === 'left' ? -Math.PI / 2 : Math.PI / 2;
+                    } else {
+                        door.rotation.y = 0;
+                    }
+                }
+            }
+        }
+
+        // Vérifier proximité porte
+        function checkNearDoor() {
+            let nearestDoor = null;
+            let minDist = Infinity;
+            
+            for (let door of doors) {
+                const doorWorldPos = new THREE.Vector3();
+                door.getWorldPosition(doorWorldPos);
+                const dist = player.position.distanceTo(doorWorldPos);
+                
+                if (dist < 3 && dist < minDist) {
+                    minDist = dist;
+                    nearestDoor = door;
+                }
+            }
+            
+            if (nearestDoor) {
+                interactionDiv.style.display = 'block';
+                interactionDiv.textContent = nearestDoor.userData.isOpen ? 
+                    '🚪 Appuyez sur A pour FERMER' : '🚪 Appuyez sur A pour OUVRIR';
+            } else {
+                interactionDiv.style.display = 'none';
+            }
+        }
+
+        // Collision simplifiée
+        function checkCollision(pos) {
+            // Limites de la ruelle
+            if (pos.z < -19.5 || pos.z > 19.5) return true;
+
+            for (let building of buildingsData) {
+                const x = building.side === 'left' ? -4 : 4;
+                const depth = 6;
+                const buildingStartZ = building.startZ;
+                const buildingEndZ = building.startZ + building.length;
+                const doorZ = buildingStartZ + building.length / 2;
+                
+                // Vérifier si dans la zone du bâtiment en Z
+                if (pos.z >= buildingStartZ - 0.5 && pos.z <= buildingEndZ + 0.5) {
+                    // Collision avec le mur de façade (côté ruelle)
+                    if (building.side === 'left' && pos.x < -3.7 && pos.x > -4.3) {
+                        // Vérifier si proche de la porte ouverte
+                        let nearOpenDoor = false;
+                        for (let door of doors) {
+                            if (door.userData.isOpen && 
+                                Math.abs(door.userData.doorZ - pos.z) < 1) {
+                                nearOpenDoor = true;
+                                break;
+                            }
+                        }
+                        if (!nearOpenDoor) return true;
+                    }
+                    
+                    if (building.side === 'right' && pos.x > 3.7 && pos.x < 4.3) {
+                        let nearOpenDoor = false;
+                        for (let door of doors) {
+                            if (door.userData.isOpen && 
+                                Math.abs(door.userData.doorZ - pos.z) < 1) {
+                                nearOpenDoor = true;
+                                break;
+                            }
+                        }
+                        if (!nearOpenDoor) return true;
+                    }
+                    
+                    // Collision avec le mur arrière
+                    if (building.side === 'left' && pos.x < -7) return true;
+                    if (building.side === 'right' && pos.x > 7) return true;
+                    
+                    // Collision avec les murs latéraux
+                    if (building.side === 'left' && pos.x < -4) {
+                        if (pos.z < buildingStartZ + 0.3) return true;
+                        if (pos.z > buildingEndZ - 0.3) return true;
+                    }
+                    if (building.side === 'right' && pos.x > 4) {
+                        if (pos.z < buildingStartZ + 0.3) return true;
+                        if (pos.z > buildingEndZ - 0.3) return true;
+                    }
+                }
+            }
+            
+            // Limites extérieures de la ruelle
+            if (pos.x < -8 || pos.x > 8) return true;
+            
+            return false;
+        }
+
+        // Vérifier si sur un escalier
+        function checkStairHeight(pos) {
+            for (let building of buildingsData) {
+                if (building.floors < 2) continue;
+                
+                const x = building.side === 'left' ? -4 : 4;
+                const depth = 6;
+                const stairX = building.side === 'left' ? x - depth/2 : x + depth/2;
+                const stairStartZ = building.startZ + building.length * 0.3;
+                const floorHeight = 3.2;
+                
+                // Vérifier si le joueur est dans la zone des escaliers
+                if (Math.abs(pos.x - stairX) < 0.8) {
+                    for (let floor = 0; floor < building.floors - 1; floor++) {
+                        const baseY = floor * floorHeight;
+                        const numSteps = 16;
+                        const stepHeight = floorHeight / numSteps;
+                        const stepDepth = 0.25;
+                        
+                        for (let step = 0; step < numSteps; step++) {
+                            const stepZ = stairStartZ + step * stepDepth;
+                            if (Math.abs(pos.z - stepZ) < 0.15) {
+                                return baseY + step * stepHeight + 0.25;
+                            }
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        // Boucle principale
+        let lastTime = performance.now();
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            const currentTime = performance.now();
+            const delta = Math.min((currentTime - lastTime) / 16.67, 2);
+            lastTime = currentTime;
+
+            const moveVector = new THREE.Vector3();
+            let moving = false;
+
+            if (keys['arrowup']) {
+                moveVector.z -= player.speed;
+                moving = true;
+            }
+            if (keys['arrowdown']) {
+                moveVector.z += player.speed;
+                moving = true;
+            }
+            if (keys['arrowleft']) {
+                player.rotation.y += 0.035;
+            }
+            if (keys['arrowright']) {
+                player.rotation.y -= 0.035;
+            }
+
+            if (keys[' '] && player.isGrounded) {
+                player.velocity.y = player.jumpForce;
+                player.isGrounded = false;
+            }
+
+            moveVector.applyAxisAngle(new THREE.Vector3(0, 1, 0), player.rotation.y);
+            const newPos = player.position.clone().add(moveVector);
+            
+            if (!checkCollision(newPos)) {
+                player.position.copy(newPos);
+            }
+
+            player.velocity.y -= player.gravity;
+            player.position.y += player.velocity.y;
+
+            // Vérifier si sur un escalier
+            const stairHeight = checkStairHeight(player.position);
+            if (stairHeight !== null && player.position.y < stairHeight + 0.1) {
+                player.position.y = stairHeight;
+                player.velocity.y = 0;
+                player.isGrounded = true;
+            } else if (player.position.y <= player.height) {
+                player.position.y = player.height;
+                player.velocity.y = 0;
+                player.isGrounded = true;
+            } else {
+                player.isGrounded = false;
+            }
+
+            // Mise à jour caméra
+            if (player.thirdPerson) {
+                const camOffset = new THREE.Vector3(0, 1.8, 4);
+                camOffset.applyAxisAngle(new THREE.Vector3(0, 1, 0), player.rotation.y);
+                camera.position.copy(player.position).add(camOffset);
+                
+                const lookTarget = player.position.clone();
+                lookTarget.y += 0.8;
+                camera.lookAt(lookTarget);
+            } else {
+                camera.position.copy(player.position);
+                camera.rotation.x = player.rotation.x;
+                camera.rotation.y = player.rotation.y;
+                camera.rotation.z = 0;
+            }
+
+            playerModel.position.set(player.position.x, 0, player.position.z);
+            playerModel.rotation.y = player.rotation.y;
+
+            updatePlayerAnimation(moving, delta);
+            checkNearDoor();
+
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
